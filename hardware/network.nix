@@ -1,6 +1,7 @@
 { config, hostname, ... }:
 {
   networking = {
+    enableIPv6 = false;
     networkmanager.enable = true;
     hostName = hostname;
 

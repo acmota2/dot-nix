@@ -7,6 +7,7 @@
       dockerCompat = true;
       dockerSocket.enable = true;
       defaultNetwork.settings.dns_enabled = true;
+      defaultNetwork.settings.mtu = 1400;
     };
   };
 
