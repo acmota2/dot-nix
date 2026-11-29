@@ -10,6 +10,7 @@
 let
   llama-pkg = pkgs.llama-cpp-rocm;
   username = config.hostSettings.users.default.username;
+  models-folder = "/var/lib/llama-models";
 in
 lib.mkMerge [
   {
@@ -18,10 +19,17 @@ lib.mkMerge [
       unstable.opencode
     ];
 
-    sops.secrets."librechat-env" = {
-      format = "dotenv";
-      sopsFile = ../../secrets/librechat.env;
-      owner = username;
+    sops.secrets = {
+      "librechat-env" = {
+        format = "dotenv";
+        sopsFile = ../../secrets/librechat.env;
+        owner = username;
+      };
+      "librechat-pgvector" = {
+        format = "dotenv";
+        sopsFile = ../../secrets/librechat-rag-pgvector.env;
+        owner = username;
+      };
     };
 
     virtualisation.oci-containers = {
@@ -44,6 +52,30 @@ lib.mkMerge [
           volumes = [ "librechat-meili-data:/meili_data" ];
         };
 
+        librechat-pgvector = {
+          image = "pgvector/pgvector:0.8.0-pg15";
+          ports = [ "127.0.0.1:54321:5432" ];
+          environmentFiles = [ config.sops.secrets."librechat-pgvector".path ];
+          volumes = [ "pgdata2:/var/lib/postgresql/data" ];
+        };
+
+        librechat-rag-api = {
+          image = "registry.librechat.ai/librechat-ai/librechat-rag-api-dev:latest";
+          ports = [ "127.0.0.1:8000:8000" ];
+          dependsOn = [ "librechat-pgvector" ];
+          environmentFiles = [ config.sops.secrets."librechat-pgvector".path ];
+          environment = {
+            HOST = "0.0.0.0";
+            PORT = "8000";
+            DB_HOST = "librechat-pgvector";
+            DB_PORT = "5432";
+            RAG_OPENAI_API_KEY = "sk-no-key-required";
+            EMBEDDINGS_PROVIDER = "openai";
+            EMBEDDINGS_MODEL = "nomic-embed-text";
+            OPENAI_BASE_URL = "http://host.containers.internal:8083/v1";
+          };
+        };
+
         # Add SearXNG for local web search
         librechat-searxng = {
           image = "docker.io/searxng/searxng:latest";
@@ -61,7 +93,7 @@ lib.mkMerge [
         enable = true;
         package = unstable.librechat;
         env = {
-          ALLOW_REGISTRATION = true;
+          ALLOW_REGISTRATION = "true";
           PORT = "3080";
           HOST = "127.0.0.1";
           MONGO_URI = "mongodb://127.0.0.1:27017/LibreChat";
@@ -69,10 +101,11 @@ lib.mkMerge [
           # RAG settings
           RAG_ENABLED = "true";
           MEILISEARCH_URL = "http://127.0.0.1:7700";
+          RAG_API_URL = "http://127.0.0.1:8000";
 
-          # Local embeddings provider for RAG (can use llama.cpp's embedding endpoint)
+          # Local embeddings provider for RAG
           RAG_EMBEDDING_PROVIDER = "openai";
-          RAG_EMBEDDING_MODEL = "text-embedding-ada-002"; # or a local embedding model served via llama-swap
+          RAG_EMBEDDING_MODEL = "nomic-embed-text";
           OPENAI_EMBEDDING_BASE_URL = "http://127.0.0.1:8083/v1";
           OPENAI_EMBEDDING_API_KEY = "sk-no-key-required";
 
@@ -85,31 +118,73 @@ lib.mkMerge [
           # Enable the web search toggle directly in the UI
           ENABLE_WEB_SEARCH = "true";
         };
+
         settings = {
           version = "1.2.1";
           cache = true;
 
-          endpoints = {
-            custom = [
-              {
-                name = "llama.cpp";
-                apiKey = "sk-no-key-required";
-                baseURL = "http://127.0.0.1:8083/v1";
-
-                models = {
-                  fetch = false;
-                  default = [
-                    "gemma4-26b"
-                    "qwen3.6-35b"
-                    "qwen3.8-27b"
-                  ];
+          fileConfig = {
+            defaultLLMDeliveryPath = {
+              fallback = "text";
+              overrides = {
+                "image/png" = "provider";
+                "image/jpeg" = "provider";
+                "image/jpg" = "provider";
+                "image/webp" = "provider";
+                "image/gif" = "provider";
+              };
+            };
+            endpoints = {
+              default = {
+                defaultLLMDeliveryPath = {
+                  fallback = "text";
+                  overrides = {
+                    "image/png" = "provider";
+                    "image/jpeg" = "provider";
+                    "image/jpg" = "provider";
+                    "image/webp" = "provider";
+                    "image/gif" = "provider";
+                  };
                 };
-
-                titleConvo = true;
-                titleModel = "current_model"; # Reuses the conversation model to generate titles
-              }
-            ];
+                textFallbackWithoutTools = true;
+              };
+              "llama.cpp" = {
+                defaultLLMDeliveryPath = {
+                  fallback = "text";
+                  overrides = {
+                    "image/png" = "provider";
+                    "image/jpeg" = "provider";
+                    "image/jpg" = "provider";
+                    "image/webp" = "provider";
+                    "image/gif" = "provider";
+                  };
+                };
+                textFallbackWithoutTools = true;
+              };
+            };
           };
+
+          endpoints.custom = [
+            {
+              name = "llama.cpp";
+              apiKey = "sk-no-key-required";
+              baseURL = "http://127.0.0.1:8083/v1";
+
+              models = {
+                fetch = false;
+                default = [
+                  "gemma4-26b"
+                  "qwen3.6-27b"
+                  "qwen3.8-27b"
+                  "qwen3.6-35b"
+                ];
+              };
+
+              titleConvo = true;
+              titleModel = "current_model";
+              vision = true;
+            }
+          ];
         };
       };
 
@@ -122,23 +197,27 @@ lib.mkMerge [
 
           models = {
             "gemma4-26b" = {
-              cmd = "${llama-pkg}/bin/llama-server --port \${PORT} -m /var/lib/llama-models/gemma-4-26B-A4B-it-UD-IQ4_XS.gguf -ngl -1 --jinja -ctk q4_0 -ctv q4_0 -c 81920";
+              cmd = "${llama-pkg}/bin/llama-server --port \${PORT} -m ${models-folder}/gemma-4-26B-A4B-it-UD-IQ4_XS.gguf --mmproj ${models-folder}/mmproj-BF16-gemma4-26B.gguf -ngl -1 --jinja -ctk q4_0 -ctv q4_0 -c 61800";
               ttl = 10;
             };
             "gemma4-31b" = {
-              cmd = "${llama-pkg}/bin/llama-server --port \${PORT} -m /var/lib/llama-models/gemma-4-31B-it-IQ4_XS.gguf -ngl -1 --jinja -ctk q4_0 -ctv q4_0 -c 32768";
+              cmd = "${llama-pkg}/bin/llama-server --port \${PORT} -m ${models-folder}/gemma-4-31B-it-IQ4_XS.gguf -ngl -1 --jinja -ctk q4_0 -ctv q4_0 -c 32768";
+              ttl = 10;
+            };
+            "nomic-embed-text" = {
+              cmd = "${llama-pkg}/bin/llama-server --port \${PORT} -m ${models-folder}/nomic-embed-text-v1.5.f16.gguf --embedding";
               ttl = 10;
             };
             "qwen3.6-27b" = {
-              cmd = "${llama-pkg}/bin/llama-server --port \${PORT} -m /var/lib/llama-models/Qwen3.6-35B-A3B-UD-IQ4_XS.gguf -ngl -1 -fa 1 -ctk q4_0 -ctv q4_0 -c 61200 --jinja";
+              cmd = "${llama-pkg}/bin/llama-server --port \${PORT} -m ${models-folder}/Qwen3.6-27B-IQ4_XS.gguf --mmproj ${models-folder}/mmproj-BF16-qwen3.6-27B.gguf -ngl -1 -fa 1 -ctk q4_0 -ctv q4_0 -c 43008 --jinja";
               ttl = 10;
             };
             "qwen3.8-27b" = {
-              cmd = "${llama-pkg}/bin/llama-server --port \${PORT} -m /var/lib/llama-models/Qwen3.8-27B-UD-IQ4_XS.gguf -ngl -1 -fa 1 -ctk q4_0 -ctv q4_0 -c 61200 --jinja";
+              cmd = "${llama-pkg}/bin/llama-server --port \${PORT} -m ${models-folder}/Qwen3.8-27B-UD-IQ4_XS.gguf --mmproj ${models-folder}/mmproj-BF16-qwen3.8-27B.gguf -ngl -1 -fa 1 -ctk q4_0 -ctv q4_0 -c 43008 --jinja";
               ttl = 10;
             };
             "qwen3.6-35b" = {
-              cmd = "${llama-pkg}/bin/llama-server --port \${PORT} -m /var/lib/llama-models/Qwen3.6-35B-A3B-UD-IQ4_XS.gguf -ngl -1 --jinja -ctk q4_0 -ctv q4_0 -c 32768";
+              cmd = "${llama-pkg}/bin/llama-server --port \${PORT} -m ${models-folder}/Qwen3.6-35B-A3B-UD-IQ4_XS.gguf -ngl -1 --jinja -ctk q4_0 -ctv q4_0 -c 35840";
               ttl = 10;
             };
           };
@@ -159,12 +238,15 @@ lib.mkMerge [
             "/dev/kfd"
           ];
           BindReadOnlyPaths = [ "/run/opengl-driver" ];
+          MemoryMax = "28G";
+          OOMScoreAdjust = 500;
         };
       };
 
       tmpfiles.rules = [
-        "d /var/lib/llama-models 0775 ${username} root - -"
+        "d ${models-folder} 0775 ${username} root - -"
         "d /var/lib/librechat 0770 librechat librechat - -"
+        "d /var/lib/librechat/uploads 0770 librechat librechat - -"
       ];
     };
 

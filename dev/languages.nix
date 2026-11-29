@@ -5,7 +5,7 @@
     # elixir
     unstable.go
     jdk
-    nodejs_24
+    nodejs_26
     uv
     unstable.pnpm
     unstable.python3
