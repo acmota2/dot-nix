@@ -5,7 +5,7 @@
     disko.url = "github:nix-community/disko";
     elephant.url = "github:abenz1267/elephant";
     home-manager = {
-      url = "github:nix-community/home-manager/release-26.05";
+      url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     # hyprland.url = "github:hyprwm/Hyprland";
@@ -14,8 +14,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     musnix.url = "github:musnix/musnix";
-    my-nixvim.url = "github:acmota2/dot-nix-neovim";
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    my-nixvim = {
+      url = "github:acmota2/dot-nix-neovim";
+      inputs.nixpkgs.follows = "unstable";
+    };
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     nixos-wsl.url = "github:nix-community/NixOS-WSL/main";
     noctalia = {
       url = "github:noctalia-dev/noctalia/cachix";

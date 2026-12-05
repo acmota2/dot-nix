@@ -10,7 +10,7 @@
   imports = [
     nixos-wsl.nixosModules.default
     {
-      system.stateVersion = "26.05";
+      system.stateVersion = "26.11";
       wsl = {
         enable = true;
         defaultUser = username;

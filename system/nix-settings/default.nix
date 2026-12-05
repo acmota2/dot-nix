@@ -27,10 +27,10 @@ lib.mkIf (!isHomeManager) (
         ];
       };
     };
-    system.stateVersion = "26.05";
+    system.stateVersion = "26.11";
 
     home-manager.users.${username} = {
-      home.stateVersion = "26.05";
+      home.stateVersion = "26.11";
       nixpkgs.config.allowUnfree = true;
     };
   }

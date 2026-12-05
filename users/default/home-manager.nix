@@ -7,7 +7,7 @@ in
 
   home.username = defaultUser.username;
   home.homeDirectory = "/home/${defaultUser.username}";
-  home.stateVersion = "26.05"; # Update this when changing nixpkgs version
+  home.stateVersion = "26.11"; # Update this when changing nixpkgs version
 
   home.sessionVariables = {
     EDITOR = "nvim";
